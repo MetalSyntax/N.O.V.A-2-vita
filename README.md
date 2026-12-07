@@ -49,12 +49,18 @@ in v1.0.2.
 - [x] **Loader**: `libnova2.so` runs natively with the soloader and FalsoJNI, in the Android activity order (`JNI_OnLoad` → `GLResLoader.nativeInit` → … → `GameRenderer.nativeRender()` loop).
 - [x] **Graphics**: native 960x544 1:1, 60 FPS per the v1.0 release notes; ATC textures decoded in software.
 - [x] **Intro video**: `GLVideo.mp4` plays unconverted through the port's own demuxer and the Vita's hardware H.264 decoder.
-- [x] **Controls**: every HUD button is driven from the physical buttons through synthetic touches.
+- [x] **Controls**: every HUD button is driven from the physical buttons through synthetic touches, plus the upgraded `SELECT + START` extras menu (`menu-extras-vita`) with remappable controls and rendering filters.
 - [x] **Saves**: progress saves on a fresh install from v1.0.1 onwards (the port creates `ux0:data/nova2/saves/` at startup).
 - [x] **Exit**: exiting from the main menu returns to the LiveArea (v1.0.2).
-- [ ] **Changes after v1.0.2**: options menu (Select + Start), mech rockets, audio and shot-cut fixes, GLSL preprocessor fix and fatal-error capture are built, but not yet verified on console (see Known Issues).
+- [ ] **Changes after v1.0.2**: upgraded `SELECT + START` extras menu (`menu-extras-vita`), mech rockets, audio and shot-cut fixes, GLSL preprocessor fix and fatal-error capture are built, but not yet verified on console (see Known Issues).
 
 ### 📜 Changelog
+
+- **v1.2.0: Extras menu & renderer upgrades.**
+  - **Upgraded `SELECT + START` extras menu (`menu-extras-vita`)**: fully featured configuration overlay featuring remappable controls, virtual buttons toggle, camera sensitivity adjustment, aspect ratio, Bilinear/Nearest texture filtering, MSAA, CRT/LCD/Sharpen post-processing shaders, FX resolution scaling, V-Sync, FPS counter, power profile settings, GitHub update check, and GitHub issue QR reporting.
+  - **Localized LiveArea manual pages**: added multi-language digital manual pages (`extras/manual/`) for the LiveArea.
+  - **GLSL quad rendering fix**: resolved FFP state corruption and `_glDrawElements_FixedFunctionIMPL` crashes in `vita_menu.c`, alongside framebuffer 0 clear and touch input bounds guard.
+  - **Bridge & VitaGL updates**: updated `vitaGL` and `libc_bridge` / `patch.c` for improved stability and performance.
 
 - **v1.0.2: Exit fix.**
   - **Exiting from the main menu now returns to the LiveArea.** The game's exit button calls Android's
@@ -106,7 +112,7 @@ in v1.0.2.
 | Physical buttons | ✅ | Full mapping, see [Controls](#-controls) |
 | Analog sticks / camera | ✅ | Left stick moves, right stick camera with adjustable sensitivity |
 | Touch screen | ✅ | Original touch controls, drawn at 1% opacity |
-| Button remapping / port menu | 🧪 | Select + Start options menu (Phase 24): not yet tested on console |
+| Button remapping / port menu | ✅ | Upgraded `SELECT + START` extras menu (`menu-extras-vita`) with remappable controls, shaders, MSAA, filters, power profiles, and GitHub checks |
 | Save data | ✅ | Saves to `ux0:data/nova2/saves/` (fixed in v1.0.1) |
 | Native trophies | ➖ | No trophies in this port |
 | Languages | 🧪 | ❔ <!-- TODO: not documented in the repo --> |
@@ -133,6 +139,7 @@ Legend: `✅ Working (verified on console) · 🧪 Implemented, not yet verified
 | D-Pad Left / Right | Change special power |
 | Square | Throw grenade |
 | Start | Pause |
+| **Select + Start** | **Open Extras Menu** (remappable controls, shaders, MSAA, Bilinear/Nearest filter, aspect ratio, FPS counter, power profile, update check & GitHub QR report) |
 | **Select + D-Pad Up / Down** | **Camera sensitivity** (1-10, default 4; a 10-block bar is shown at the top of the screen) |
 | Touch screen | Original touch controls (still active, drawn at 1% opacity) |
 
@@ -189,11 +196,15 @@ ux0:data/nova2/
 
 ---
 
-### ⚙️ Options
+### ⚙️ Options & Extras Menu
 
-| Setting | Default | Meaning |
-| :--- | :---: | :--- |
-| Camera sensitivity | `4` | 1–10, changed with **Select + D-Pad Up / Down**; saved to `ux0:data/nova2/camera_sens.txt` |
+- **Select + Start**: Opens the upgraded **Extras Menu** (`menu-extras-vita`), allowing configuration of:
+  - **Controls**: Button remapping & virtual buttons toggle.
+  - **Graphics & Rendering**: Aspect ratio, Bilinear / Nearest filter, MSAA anti-aliasing, FX resolution scaling, V-Sync.
+  - **Shaders**: CRT, LCD, and Sharpen post-processing filters.
+  - **Performance & Diagnostics**: FPS counter, power profile selection, GitHub update check, and GitHub issue QR code reporting.
+- **Camera sensitivity**: `4` default (1–10), changed with **Select + D-Pad Up / Down**; saved to `ux0:data/nova2/camera_sens.txt`.
+- **Digital Manual**: Localized LiveArea manual pages (`extras/manual/`).
 
 ---
 

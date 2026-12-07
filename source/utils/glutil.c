@@ -9,6 +9,7 @@
 
 #include "utils/glutil.h"
 #include "crash_guard.h"
+#include "vita_menu.h"
 
 #include "utils/utils.h"
 #include "utils/dialog.h"
@@ -82,14 +83,17 @@ void gl_init() {
     GLboolean clamped = vglInitWithCustomThreshold(0, 960, 544, 12 * 1024 * 1024,
                                                    0, 0x7FFFFFFF,
                                                    0x8C6000 /* SCE_KERNEL_MAX_MAIN_CDIALOG_MEM_SIZE (vitaGL mem_utils.h) */,
-                                                   SCE_GXM_MULTISAMPLE_NONE);
+                                                   vita_menu_msaa_mode());
     // NOVA2 port (crash 0007): vglInit creates shader_cache/v and /f, but
     // only when vglSetShaderCachePath ran before it. Re-create them here so
     // a fresh install (or a future reordering) can never leave the cache
     // writer with a bad fd again.
     sceIoMkdir(DATA_PATH "shader_cache/v", 0777);
     sceIoMkdir(DATA_PATH "shader_cache/f", 0777);
-    l_success("vitaGL initialized (960x544, no MSAA%s)", clamped ? ", resolution clamped" : "");
+    l_success("vitaGL initialized (960x544, MSAA %dx%s)",
+              vita_menu_msaa_mode() == SCE_GXM_MULTISAMPLE_4X ? 4 :
+              vita_menu_msaa_mode() == SCE_GXM_MULTISAMPLE_2X ? 2 : 0,
+              clamped ? ", resolution clamped" : "");
 }
 
 void gl_provide_phycont() {

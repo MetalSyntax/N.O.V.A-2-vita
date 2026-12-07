@@ -388,6 +388,25 @@ static void patch_fire_sound(void) {
     hook_sym("_ZN16CWeaponComponent14FireStartSoundEi", (void *)fire_start_sound_hook);
 }
 
+void patch_postfx_rtt512(void) {
+    static const uint32_t sites[2] = { 0x3f95a4, 0x3fc878 };
+    const uint32_t expected = 0x83a02b01; // movhi r2, #0x400
+    const uint32_t repl     = 0x83a02c02; // movhi r2, #0x200
+    int patched = 0;
+    for (int i = 0; i < 2; i++) {
+        uint32_t *p = (uint32_t *)(so_mod.text_base + sites[i]);
+        if (*p == expected) {
+            kuKernelCpuUnrestrictedMemcpy(p, &repl, sizeof(repl));
+            kuKernelFlushCaches(p, sizeof(repl));
+            patched++;
+        } else {
+            l_error("fx: unexpected insn at 0x%x (0x%08x)", sites[i], *p);
+        }
+    }
+    if (patched == 2)
+        l_success("fx: PostEffects RTT_1/RTT_2 size patched 1024 -> 512");
+}
+
 void so_patch(void) {
     patch_drm();
     patch_swp();

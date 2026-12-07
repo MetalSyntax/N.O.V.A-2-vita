@@ -213,6 +213,7 @@ inline __attribute__((always_inline)) void glGenFramebuffers(GLsizei n, GLuint *
 			framebuffers[i].active = GL_TRUE;
 			framebuffers[i].depthbuffer_state = DEPTHBUFFER_MISSING;
 			framebuffers[i].depthbuffer_ptr = NULL;
+			framebuffers[i].depth_rb = NULL;
 			framebuffers[i].target = NULL;
 			framebuffers[i].tex = NULL;
 		}
@@ -239,6 +240,9 @@ void glGenRenderbuffers(GLsizei n, GLuint *ids) {
 			ids[j++] = (GLuint)&renderbuffers[i];
 			renderbuffers[i].active = GL_TRUE;
 			renderbuffers[i].wants_stencil = GL_FALSE;
+			renderbuffers[i].has_depthbuffer = GL_FALSE;
+			renderbuffers[i].width = 0;
+			renderbuffers[i].height = 0;
 		}
 		if (j >= n)
 			break;
@@ -276,10 +280,11 @@ void glDeleteFramebuffers(GLsizei n, const GLuint *ids) {
 				mark_rt_as_dirty(fb->target);
 			}
 #ifndef DEPTH_STENCIL_HACK
-			if (fb->depthbuffer_ptr) {
+			if (fb->depthbuffer_ptr && !fb->depth_rb) {
 				mark_as_dirty(fb->depthbuffer_ptr->depthData);
 			}
 #endif
+			fb->depth_rb = NULL;
 		}
 	}
 }
@@ -295,6 +300,12 @@ void glDeleteRenderbuffers(GLsizei n, const GLuint *ids) {
 	while (n > 0) {
 		renderbuffer *rb = (renderbuffer *)ids[--n];
 		if (rb) {
+#ifndef DEPTH_STENCIL_HACK
+			if (rb->has_depthbuffer) {
+				mark_as_dirty(rb->depthbuffer.depthData);
+				rb->has_depthbuffer = GL_FALSE;
+			}
+#endif
 			rb->active = GL_FALSE;
 		}
 	}
@@ -359,12 +370,13 @@ void glFramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum renderbu
 #endif
 
 	// Discarding any previously bound hidden depth buffers
-	if (fb->depthbuffer_ptr) {
+	if (fb->depthbuffer_ptr && !fb->depth_rb) {
 #ifndef DEPTH_STENCIL_HACK
 		mark_as_dirty(fb->depthbuffer_ptr->depthData);
 #endif
 	}
 	fb->depthbuffer_ptr = NULL;
+	fb->depth_rb = (renderbuffer *)rb;
 
 	switch (attachment) {
 	case GL_DEPTH_STENCIL_ATTACHMENT:
@@ -391,12 +403,13 @@ void glNamedFramebufferRenderbuffer(GLuint target, GLenum attachment, GLenum ren
 	framebuffer *fb = (framebuffer *)target;
 
 	// Discarding any previously bound hidden depth buffers
-	if (fb->depthbuffer_ptr) {
+	if (fb->depthbuffer_ptr && !fb->depth_rb) {
 #ifndef DEPTH_STENCIL_HACK
 		mark_as_dirty(fb->depthbuffer_ptr->depthData);
 #endif
-		fb->depthbuffer_ptr = NULL;
 	}
+	fb->depthbuffer_ptr = NULL;
+	fb->depth_rb = (renderbuffer *)rb;
 
 	switch (attachment) {
 	case GL_DEPTH_STENCIL_ATTACHMENT:

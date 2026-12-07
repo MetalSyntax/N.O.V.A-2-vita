@@ -478,7 +478,7 @@ void init_display_color_surfaces(GLboolean is_swap) {
 	}
 }
 
-void init_depth_stencil_buffer(uint32_t w, uint32_t h, SceGxmDepthStencilSurface *surface, GLboolean has_stencil) {
+void init_depth_stencil_buffer_ex(uint32_t w, uint32_t h, SceGxmDepthStencilSurface *surface, GLboolean has_stencil, GLboolean force_store) {
 	// Calculating sizes for depth and stencil surfaces
 	unsigned int depth_stencil_width = VGL_ALIGN(w, SCE_GXM_TILE_SIZEX);
 #ifndef DEPTH_STENCIL_HACK
@@ -493,9 +493,12 @@ void init_depth_stencil_buffer(uint32_t w, uint32_t h, SceGxmDepthStencilSurface
 	void *depth_buffer = gpu_alloc_mapped_aligned_for_gpu(SCE_GXM_DEPTHSTENCIL_SURFACE_ALIGNMENT, 4 * depth_stencil_samples);
 
 #ifdef STORE_DEPTH_STENCIL
-	// Initializing mask update bit to 1
-	vgl_memset(depth_buffer, 0x80, 4 * depth_stencil_samples);
+	force_store = GL_TRUE;
 #endif
+	if (force_store) {
+		// Initializing mask update bit to 1
+		vgl_memset(depth_buffer, 0x80, 4 * depth_stencil_samples);
+	}
 #endif
 
 	// Allocating stencil surface
@@ -515,10 +518,14 @@ void init_depth_stencil_buffer(uint32_t w, uint32_t h, SceGxmDepthStencilSurface
 		depth_buffer, stencil_buffer);
 #endif
 
-#ifdef STORE_DEPTH_STENCIL
-	sceGxmDepthStencilSurfaceSetForceLoadMode(surface, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
-	sceGxmDepthStencilSurfaceSetForceStoreMode(surface, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
-#endif
+	if (force_store) {
+		sceGxmDepthStencilSurfaceSetForceLoadMode(surface, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_ENABLED);
+		sceGxmDepthStencilSurfaceSetForceStoreMode(surface, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_ENABLED);
+	}
+}
+
+void init_depth_stencil_buffer(uint32_t w, uint32_t h, SceGxmDepthStencilSurface *surface, GLboolean has_stencil) {
+	init_depth_stencil_buffer_ex(w, h, surface, has_stencil, GL_FALSE);
 }
 
 void init_display_depth_stencil_surfaces(void) {
@@ -628,10 +635,24 @@ void scene_reset(void) {
 				_glFramebufferTexture2D(active_write_fb, GL_COLOR_ATTACHMENT0, active_write_fb->tex, 1);
 			}
 			
-			// If the depthbuffer is dirty, we re-gen it
+			// If the depthbuffer is dirty, we re-gen it (or bind shared renderbuffer)
 			if (!(active_write_fb->depthbuffer_state & DEPTHBUFFER_READY)) {
-				init_depth_stencil_buffer(active_write_fb->width, active_write_fb->height, &active_write_fb->depthbuffer, active_write_fb->depthbuffer_state == DEPTHBUFFER_WANTS_STENCIL);
-				active_write_fb->depthbuffer_ptr = &active_write_fb->depthbuffer;
+				if (active_write_fb->depth_rb) {
+					renderbuffer *rb = active_write_fb->depth_rb;
+					if (!rb->has_depthbuffer || rb->width != active_write_fb->width || rb->height != active_write_fb->height) {
+						if (rb->has_depthbuffer) {
+							mark_as_dirty(rb->depthbuffer.depthData);
+						}
+						init_depth_stencil_buffer_ex(active_write_fb->width, active_write_fb->height, &rb->depthbuffer, active_write_fb->depthbuffer_state == DEPTHBUFFER_WANTS_STENCIL, GL_TRUE);
+						rb->width = active_write_fb->width;
+						rb->height = active_write_fb->height;
+						rb->has_depthbuffer = GL_TRUE;
+					}
+					active_write_fb->depthbuffer_ptr = &rb->depthbuffer;
+				} else {
+					init_depth_stencil_buffer(active_write_fb->width, active_write_fb->height, &active_write_fb->depthbuffer, active_write_fb->depthbuffer_state == DEPTHBUFFER_WANTS_STENCIL);
+					active_write_fb->depthbuffer_ptr = &active_write_fb->depthbuffer;
+				}
 				active_write_fb->depthbuffer_state |= DEPTHBUFFER_READY;
 			}
 

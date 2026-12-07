@@ -4,11 +4,13 @@
 #include "utils/logger.h"
 #include "video.h"
 #include "port_menu.h"
+#include "vita_menu.h"
 
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/ctrl.h>
 #include <psp2/touch.h>
+#include <psp2/motion.h>
 #include <stdlib.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/io/fcntl.h>
@@ -144,6 +146,10 @@ static const char *msg_active; // ILevelMessage::bIsMessageActive
 #define ROCKET_Y BY(319)
 static char *(*level_get)(void);   // CLevel::GetLevel (m_instance)
 static uintptr_t mech_vptr;         // _ZTV19CLevelInterfaceMech + 8
+static uintptr_t bike_vptr;         // _ZTV19CLevelInterfaceBike + 8
+static uintptr_t mgun_vptr;         // _ZTV25CLevelInterfaceMachineGun + 8
+static void (*native_accel)(void *env, void *cls, float x, float y, float z);
+static int motion_ready = 0;
 
 // Disparos mudos con fuego sostenido (2026-11-22): se recuperaban solo al
 // pausar y despausar, que llama VoxSoundManager::ResumeAllSounds ->
@@ -168,6 +174,18 @@ static int in_mech(void) {
     char *lv = level_get && mech_vptr ? level_get() : NULL;
     uintptr_t *ifc = lv ? *(uintptr_t **)(lv + 0x6c) : NULL; // CLevel::ShowInteractButton
     return ifc && *ifc == mech_vptr;
+}
+
+static int in_bike(void) {
+    char *lv = level_get && bike_vptr ? level_get() : NULL;
+    uintptr_t *ifc = lv ? *(uintptr_t **)(lv + 0x6c) : NULL;
+    return ifc && *ifc == bike_vptr;
+}
+
+static uintptr_t *in_mgun(void) {
+    char *lv = level_get && mgun_vptr ? level_get() : NULL;
+    uintptr_t *ifc = lv ? *(uintptr_t **)(lv + 0x6c) : NULL;
+    return (ifc && *ifc == mgun_vptr) ? ifc : NULL;
 }
 // Aro exterior del joystick ~70px: deflexión total queda dentro del aro.
 #define STICK_RADIUS 60
@@ -396,9 +414,18 @@ static void syn_buttons(uint32_t buttons, uint32_t prev) {
         gest_start(POWER_X, POWER_Y, POWER_SWIPE_STEP, POWER_SWIPE_FRAMES);
     else if (DN(A_GRENADE))
         gest_start(GRENADE_X, GRENADE_Y, 0, GEST_TAP_FRAMES);
-    else if (DN(A_INTERACT))
-        gest_start(INTERACT_X, (msg_active && *msg_active) ? INTERACT_Y - INTERACT_MSG_DY : INTERACT_Y,
-                   0, GEST_TAP_FRAMES);
+    else if (DN(A_INTERACT)) {
+        uintptr_t *mgun = in_mgun();
+        if (mgun && *((uint8_t *)mgun + 0x18)) {
+            const int16_t *btn = *(const int16_t **)((uintptr_t)mgun + 0x14);
+            int ex = btn ? (btn[4] + btn[6]) / 2 : 34;
+            int ey = btn ? (btn[5] + btn[7]) / 2 : (g_eng_h / 2 - 15);
+            gest_start(ex, TOUCH_LOGICAL_Y(ey), 0, GEST_TAP_FRAMES);
+        } else {
+            gest_start(INTERACT_X, (msg_active && *msg_active) ? INTERACT_Y - INTERACT_MSG_DY : INTERACT_Y,
+                       0, GEST_TAP_FRAMES);
+        }
+    }
     else if (DN(A_PAUSE))
         gest_start(PAUSE_X, PAUSE_Y, 0, GEST_TAP_FRAMES);
 #undef DN
@@ -576,7 +603,41 @@ static void poll_input(void) {
     float mdy = ((float)pad.ly - 128.0f) / 128.0f;
     float ldx = ((float)pad.rx - 128.0f) / 128.0f;
     float ldy = ((float)pad.ry - 128.0f) / 128.0f;
-    syn_stick(MOVE_SLOT, move_anchor_px, TOUCH_LOGICAL_Y(move_anchor_py), mdx, mdy);
+    if (in_bike() && native_accel) {
+        if (syn_owned[MOVE_SLOT]) {
+            touch_released(ENV, NULL, slot_x[MOVE_SLOT], slot_y[MOVE_SLOT], MOVE_SLOT);
+            syn_owned[MOVE_SLOT] = 0;
+            slot_hw[MOVE_SLOT] = slot_x[MOVE_SLOT] = slot_y[MOVE_SLOT] = -1;
+        }
+        float sx = (mdx > -0.15f && mdx < 0.15f) ? 0.0f : mdx;
+        float sy = (mdy > -0.15f && mdy < 0.15f) ? 0.0f : mdy;
+        if (!(pad.buttons & SCE_CTRL_SELECT)) {
+            if (pad.buttons & SCE_CTRL_LEFT)  sx = -1.0f;
+            if (pad.buttons & SCE_CTRL_RIGHT) sx =  1.0f;
+            if (pad.buttons & SCE_CTRL_UP)    sy = -1.0f;
+            if (pad.buttons & SCE_CTRL_DOWN)  sy =  1.0f;
+        }
+        float ay = 0.0f;
+        float az = 0.8071f; // sin(45 deg) + 0.1 deadzone de MoveAccelerometer
+        if (sx != 0.0f || sy != 0.0f) {
+            ay = sx * 0.85f;
+            az = 0.8071f - sy * 0.25f;
+            if (az < 0.10f) az = 0.10f;
+            if (az > 1.00f) az = 1.00f;
+        } else if (motion_ready) {
+            SceMotionState ms;
+            if (sceMotionGetState(&ms) >= 0) {
+                ay = ms.acceleration.x;
+                float tilt = -ms.acceleration.z;
+                if (tilt < 0.0f) tilt = 0.0f;
+                if (tilt > 1.0f) tilt = 1.00f;
+                az = tilt;
+            }
+        }
+        native_accel(ENV, NULL, 0.0f, ay, az);
+    } else {
+        syn_stick(MOVE_SLOT, move_anchor_px, TOUCH_LOGICAL_Y(move_anchor_py), mdx, mdy);
+    }
     syn_look(ldx, ldy);
 }
 
@@ -614,8 +675,9 @@ int main() {
         }
     }
 
-    gl_init();
     port_config_load();
+    gl_init();
+    vglWaitVblankStart(vita_menu_get_config()->vsync ? GL_TRUE : GL_FALSE);
     msg_active = (const char *)so_symbol(&so_mod, "_ZN13ILevelMessage16bIsMessageActiveE");
     if (g_aspect_original && !gl_game_fbo_init(g_eng_w, g_eng_h)) {
         g_aspect_original = 0;
@@ -629,10 +691,21 @@ int main() {
     mech_vptr = so_symbol(&so_mod, "_ZTV19CLevelInterfaceMech");
     if (mech_vptr)
         mech_vptr += 8;
+    bike_vptr = so_symbol(&so_mod, "_ZTV19CLevelInterfaceBike");
+    if (bike_vptr)
+        bike_vptr += 8;
+    mgun_vptr = so_symbol(&so_mod, "_ZTV25CLevelInterfaceMachineGun");
+    if (mgun_vptr)
+        mgun_vptr += 8;
+    native_accel = (void *)so_symbol(&so_mod, "Java_com_gameloft_android_GAND_GloftN2HP_GLGame_nativeAccelerometer");
+    if (sceMotionStartSampling() >= 0)
+        motion_ready = 1;
     // RTT de post-efectos (toda la escena cuando hay líquidos/refracción en
     // pantalla): el motor usa k_screenSize * A/B = 3/4. 1/2 = ~44% menos
-    // píxeles en esas escenas. Tiene que ir antes de nativeInit (OnResize).
+    // píxeles en esas escenas. Además parcheamos s_textureSize 1024 -> 512
+    // (480x272 cabe dentro) para que vitaGL no procese tiles ni Z-buffer de 1024x1024.
     if (g_fx_low) {
+        extern void patch_postfx_rtt512(void);
         int *ra = (int *)so_symbol(&so_mod, "_ZN11PostEffects16s_Scale_Raport_AE");
         int *rb = (int *)so_symbol(&so_mod, "_ZN11PostEffects16s_Scale_Raport_BE");
         if (ra && rb && *ra == 3 && *rb == 4) {
@@ -640,6 +713,7 @@ int main() {
             *rb = 2;
         } else
             l_error("fx: PostEffects scale not patched (%p %p)", ra, rb);
+        patch_postfx_rtt512();
     }
     video_init();
 
@@ -731,10 +805,16 @@ int main() {
         if (menu_active()) {
             // Juego en pausa: sin nativeRender; solo se redibuja el menú
             // cuando cambia algo.
-            if (menu_frame())
+            if (menu_frame()) {
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT);
+                vita_menu_render();
+                vita_menu_mark_stable();
                 gl_swap();
-            else
+            } else {
                 sceKernelDelayThread(16000);
+            }
             continue;
         }
         if (touch_pressed && touch_moved && touch_released && key_down && key_up &&
@@ -744,6 +824,8 @@ int main() {
         if (g_aspect_original)
             gl_game_present(ORIG_X, 0, ORIG_W, VITA_H, g_filter_smooth);
         cam_osd_draw();
+        vita_menu_mark_stable();
+        vita_menu_render();
         gl_swap();
     }
 

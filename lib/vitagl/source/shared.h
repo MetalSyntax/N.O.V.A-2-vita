@@ -614,6 +614,16 @@ enum {
 	DEPTHBUFFER_READY
 };
 
+// Renderbuffer struct
+typedef struct {
+	GLboolean active;
+	GLboolean wants_stencil;
+	GLboolean has_depthbuffer;
+	int width;
+	int height;
+	SceGxmDepthStencilSurface depthbuffer;
+} renderbuffer;
+
 // Framebuffer struct
 typedef struct {
 	GLboolean active;
@@ -623,6 +633,7 @@ typedef struct {
 	SceGxmColorSurface colorbuffer;
 	SceGxmDepthStencilSurface depthbuffer;
 	SceGxmDepthStencilSurface *depthbuffer_ptr;
+	renderbuffer *depth_rb;
 	SceGxmTextureFormat format;
 	int width;
 	int height;
@@ -637,12 +648,6 @@ typedef struct {
 	uint32_t sync;
 	uint8_t id;
 } query;
-
-// Renderbuffer struct
-typedef struct {
-	GLboolean active;
-	GLboolean wants_stencil;
-} renderbuffer;
 
 // Sampler object struct
 typedef struct {
